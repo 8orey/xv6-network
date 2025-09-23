@@ -78,6 +78,8 @@ CFLAGS += -ffreestanding -fno-common -nostdlib -mno-relax
 CFLAGS += -I.
 CFLAGS += $(shell $(CC) -fno-stack-protector -E -x c /dev/null >/dev/null 2>&1 && echo -fno-stack-protector)
 
+SERVERPORT = $(shell expr `id -u` % 5000 + 25099)
+
 CFLAGS += -DNET_TESTS_PORT=$(SERVERPORT)
 
 ifdef KCSAN
@@ -214,6 +216,7 @@ qemu-gdb: $K/kernel .gdbinit fs.img
 print-gdbport:
 	@echo $(GDBPORT)
 
-SERVERPORT = $(shell expr `id -u` % 5000 + 25099)
+server:
+	python3 ./nettest.py grade
 
 .PHONY: clean

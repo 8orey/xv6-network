@@ -16,6 +16,9 @@ kernel/kernel
 user/usys.S
 .gdbinit
 xv6.out*
+server.out
+server.err
+packets.pcap
 /.cache
 .DS_Store
 __pycache__
