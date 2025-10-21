@@ -37,6 +37,11 @@ OBJS_KCSAN += \
 	$K/kcsan.o
 endif
 
+OBJS += \
+	$K/e1000.o \
+	$K/net.o \
+	$K/pci.o
+
 # riscv64-unknown-elf- or riscv64-linux-gnu- or riscv64-elf-
 # perhaps in /opt/riscv/bin
 #TOOLPREFIX =
@@ -73,9 +78,7 @@ CFLAGS += -ffreestanding -fno-common -nostdlib -mno-relax
 CFLAGS += -I.
 CFLAGS += $(shell $(CC) -fno-stack-protector -E -x c /dev/null >/dev/null 2>&1 && echo -fno-stack-protector)
 
-ifeq ($(LAB),net)
 CFLAGS += -DNET_TESTS_PORT=$(SERVERPORT)
-endif
 
 ifdef KCSAN
 CFLAGS += -DKCSAN
@@ -157,6 +160,7 @@ UPROGS=\
 	$U/_grind\
 	$U/_wc\
 	$U/_zombie\
+	$U/_nettest
 
 fs.img: mkfs/mkfs xv6-readme $(UPROGS)
 	mkfs/mkfs fs.img xv6-readme $(UPROGS)
@@ -184,10 +188,18 @@ ifeq ($(LAB),fs)
 CPUS := 1
 endif
 
+FWDPORT1 = $(shell expr `id -u` % 5000 + 25999)
+
+FWDPORT2 = $(shell expr `id -u` % 5000 + 30999)
+
 QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nographic
 QEMUOPTS += -global virtio-mmio.force-legacy=false
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+
+QEMUOPTS += -netdev user,id=net0,hostfwd=udp::$(FWDPORT1)-:2000,hostfwd=udp::$(FWDPORT2)-:2001 -object filter-dump,id=net0,netdev=net0,file=packets.pcap
+
+QEMUOPTS += -device e1000,netdev=net0,bus=pcie.0,romfile=
 
 qemu: $K/kernel fs.img
 	$(QEMU) $(QEMUOPTS)
@@ -201,5 +213,7 @@ qemu-gdb: $K/kernel .gdbinit fs.img
 
 print-gdbport:
 	@echo $(GDBPORT)
+
+SERVERPORT = $(shell expr `id -u` % 5000 + 25099)
 
 .PHONY: clean

@@ -34,15 +34,25 @@ char *strcpy(char *, const char *);
 void *memmove(void *, const void *, int);
 char *strchr(const char *, char c);
 int strcmp(const char *, const char *);
-void fprintf(int, const char *, ...);
-void printf(const char *, ...);
 char *gets(char *, int max);
 uint strlen(const char *);
 void *memset(void *, int, uint);
-void *malloc(uint);
-void free(void *);
 int atoi(const char *);
 int memcmp(const void *, const void *, uint);
 void *memcpy(void *, const void *, uint);
+char *strcat(char *, const char *);
+char *strstr(const char *, const char *);
+int bind(uint16);
+int unbind(uint16);
+int send(uint16, uint32, uint16, char *, uint32);
+int recv(uint16, uint32*, uint16*, char *, uint32);
+
+// umalloc.c
+void *malloc(uint);
+void free(void *);
+
+// printf.c
+void fprintf(int, const char *, ...);
+void printf(const char *, ...);
 
 #endif

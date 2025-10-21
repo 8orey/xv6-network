@@ -166,6 +166,8 @@ int devintr() {
       virtio_disk_intr();
     } else if (irq) {
       printf("unexpected interrupt irq=%d\n", irq);
+    } else if (irq == E1000_IRQ) {
+      e1000_intr();
     }
 
     // the PLIC allows each device to raise at most one
