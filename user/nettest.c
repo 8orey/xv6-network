@@ -8,13 +8,21 @@
 #include "kernel/types.h"
 #include "user/user.h"
 
+// 128M by pages 4K
+#define EXPECTED_FREE_PAGES ((128 << (20 - 12)) * 15 / 16)
+
+#define FWDPORT1 2000
+#define FWDPORT2 2001
+#define FWDPORT3 65535
+#define FWDPORT4 31231
+
 //
 // send a single UDP packet (but don't recv() the reply).
 // python3 nettest.py txone can be used to wait for
 // this packet, and you can also see what
 // happened with tcpdump -XXnr packets.pcap
 //
-void txone() {
+int txone() {
   printf("txone: sending one packet\n");
   uint32 dst = 0x0A000202;  // 10.0.2.2
   int dport = NET_TESTS_PORT;
@@ -26,7 +34,9 @@ void txone() {
   buf[4] = 'e';
   if (send(2003, dst, dport, buf, 5) < 0) {
     printf("FAILED txone: send() failed\n");
+    return 0;
   }
+  return 1;
 }
 
 //
@@ -35,7 +45,7 @@ void txone() {
 //   ./nettest.py rx
 //
 int rx(char *name) {
-  bind(2000);
+  bind(FWDPORT1);
 
   int lastseq = -1;
   int ok = 0;
@@ -44,7 +54,7 @@ int rx(char *name) {
     char ibuf[128];
     uint32 src;
     uint16 sport;
-    int cc = recv(2000, &src, &sport, ibuf, sizeof(ibuf) - 1);
+    int cc = recv(FWDPORT1, &src, &sport, ibuf, sizeof(ibuf) - 1);
     if (cc < 0) {
       printf("FAILED %s: recv() failed\n", name);
       return 0;
@@ -91,9 +101,11 @@ int rx(char *name) {
       }
     }
 
+    printf("%s: receive one UDP packet %d\n", name, seq);
+
     if (lastseq != -1) {
       if (seq != lastseq + 1) {
-        printf("FAILED %s: got seq %d, expecting %d\n", seq, lastseq + 1);
+        printf("FAILED %s: got seq %d, expecting %d\n", name, seq, lastseq + 1);
         return 0;
       }
     }
@@ -103,6 +115,7 @@ int rx(char *name) {
     ok += 1;
   }
 
+  unbind(FWDPORT1);
   printf("%s: OK\n", name);
 
   return 1;
@@ -113,15 +126,15 @@ int rx(char *name) {
 // outside of qemu, run
 //   ./nettest.py rx2
 //
-int rx2() {
+int rx2(int port1, int port2) {
   int b1r, b2r;
-  b1r = bind(2000);
-  b2r = bind(2001);
+  b1r = bind(port1);
+  b2r = bind(port2);
   if (b1r != 0) {
-    printf("FAILED rx2: bind 2000\n");
+    printf("FAILED rx2: bind %d\n", port1);
     return 0;
   } else if (b2r != 0) {
-    printf("FAILED rx2: bind 2001\n");
+    printf("FAILED rx2: bind %d\n", port2);
     return 0;
   }
 
@@ -129,7 +142,7 @@ int rx2() {
     char ibuf[128];
     uint32 src;
     uint16 sport;
-    int cc = recv(2000, &src, &sport, ibuf, sizeof(ibuf) - 1);
+    int cc = recv(port1, &src, &sport, ibuf, sizeof(ibuf) - 1);
     if (cc < 0) {
       printf("FAILED rx2: recv() failed\n");
       return 0;
@@ -161,7 +174,7 @@ int rx2() {
     char ibuf[128];
     uint32 src;
     uint16 sport;
-    int cc = recv(2001, &src, &sport, ibuf, sizeof(ibuf) - 1);
+    int cc = recv(port2, &src, &sport, ibuf, sizeof(ibuf) - 1);
     if (cc < 0) {
       printf("FAILED rx2: recv() failed\n");
       return 0;
@@ -193,7 +206,7 @@ int rx2() {
     char ibuf[128];
     uint32 src;
     uint16 sport;
-    int cc = recv(2000, &src, &sport, ibuf, sizeof(ibuf) - 1);
+    int cc = recv(port1, &src, &sport, ibuf, sizeof(ibuf) - 1);
     if (cc < 0) {
       printf("FAILED rx2: recv() failed\n");
       return 0;
@@ -221,6 +234,8 @@ int rx2() {
     }
   }
 
+  unbind(port1);
+  unbind(port2);
   printf("rx2: OK\n");
 
   return 1;
@@ -237,7 +252,7 @@ int tx() {
     buf[0] = 't';
     buf[1] = ' ';
     buf[2] = '0' + ii;
-    if (send(2000, dst, dport, buf, 3) < 0) {
+    if (send(FWDPORT1, dst, dport, buf, 3) < 0) {
       printf("send() failed\n");
       return 0;
     }
@@ -297,6 +312,7 @@ int ping0() {
     return 0;
   }
 
+  unbind(2004);
   printf("ping0: OK\n");
 
   return 1;
@@ -356,6 +372,7 @@ int ping1() {
     }
   }
 
+  unbind(2005);
   printf("ping1: OK\n");
 
   return 1;
@@ -367,7 +384,7 @@ int ping1() {
 // nettest.py ping must be started first.
 //
 int ping2() {
-  printf("FAILED ping2: starting\n");
+  printf("ping2: starting\n");
 
   bind(2006);
   bind(2007);
@@ -431,6 +448,8 @@ int ping2() {
     }
   }
 
+  unbind(2006);
+  unbind(2007);
   printf("ping2: OK\n");
 
   return 1;
@@ -590,6 +609,8 @@ int ping3() {
     return 0;
   }
 
+  unbind(2008);
+  unbind(2009);
   printf("ping3: OK\n");
 
   return 1;
@@ -719,7 +740,7 @@ int dns_rep(uint8 *ibuf, int cc) {
     // ntohs(d->len));
     if (ntohs(d->type) == ARECORD && ntohs(d->len) == 4) {
       record = 1;
-      printf("dns arecord for %s is ", qname ? qname : "");
+      printf("dns: arecord for %s is ", qname ? qname : "");
       uint8 *ip = (ibuf + len);
       printf("%d.%d.%d.%d\n", ip[0], ip[1], ip[2], ip[3]);
       if (ip[0] != 77 || ip[1] != 234 || ip[2] != 215 || ip[3] != 132) {
@@ -780,7 +801,7 @@ int dns() {
   bind(2011);
 
   if (send(2011, dst, 53, (char *)obuf, len) < 0) {
-    printf("dns: send() failed\n");
+    printf("FAILED dns: send() failed\n");
     return 0;
   }
 
@@ -788,9 +809,11 @@ int dns() {
   uint16 sport;
   int cc = recv(2011, &src, &sport, (char *)ibuf, sizeof(ibuf));
   if (cc < 0) {
-    printf("dns: recv() failed %d\n", cc);
+    printf("FAILED dns: recv() failed %d\n", cc);
     return 0;
   }
+
+  unbind(2011);
 
   if (dns_rep(ibuf, cc)) {
     printf("dns: OK\n");
@@ -811,6 +834,8 @@ void usage() {
   printf("       nettest ping3\n");
   printf("       nettest dns\n");
   printf("       nettest grade\n");
+  printf("       nettest unbind\n");
+  printf("       nettest allports\n");
   exit(1);
 }
 
@@ -877,6 +902,46 @@ int countfree() {
   return n;
 }
 
+int manyports(int free1) {
+#define CNT_PORTS 100
+#define START_PORT 1001
+
+  int max_port = START_PORT;
+  int ok = 1;
+
+  for (int i = 0; i < CNT_PORTS; ++i) {
+    int br = bind(max_port);
+    if (br != 0) {
+      printf("FAILED manyports: bind failed for %d : %d\n", max_port, br);
+      ok = 0;
+      break;
+    }
+    max_port = START_PORT + i + 1;
+  }
+
+  char *buf = "ping";
+  for (int i = START_PORT; i < max_port; ++i) {
+    if (send(1999, 0x0A000205, i, buf, 5) < 0) {  // 10.0.2.5
+      printf("FAILED manyports: send() failed for port %d\n", i);
+      break;
+    }
+  }
+
+  int free2 = countfree();
+  if (free2 < free1 - CNT_PORTS / 5) {
+    printf("FAILED manyports: lost too many free pages %d > %d\n",
+           free1 - free2, CNT_PORTS / 5);
+    ok = 0;
+  } else {
+    printf("manyports: OK\n");
+  }
+
+  for (int i = START_PORT; i < max_port; ++i) {
+    unbind(i);
+  }
+  return ok;
+}
+
 int main(int argc, char *argv[]) {
   if (argc != 2) usage();
 
@@ -885,7 +950,7 @@ int main(int argc, char *argv[]) {
   } else if (strcmp(argv[1], "rx") == 0 || strcmp(argv[1], "rxburst") == 0) {
     rx(argv[1]);
   } else if (strcmp(argv[1], "rx2") == 0) {
-    rx2();
+    rx2(FWDPORT1, FWDPORT2);
   } else if (strcmp(argv[1], "tx") == 0) {
     tx();
   } else if (strcmp(argv[1], "ping0") == 0) {
@@ -905,10 +970,10 @@ int main(int argc, char *argv[]) {
 
     int ok = 1;
 
-    sleep(1);
-    txone();
     sleep(0.5);
-    ok = ok && rx2();
+    ok = ok && txone();
+    sleep(0.5);
+    ok = ok && rx2(FWDPORT1, FWDPORT2);
     sleep(0.5);
     ok = ok && ping0();
     sleep(0.5);
@@ -919,11 +984,11 @@ int main(int argc, char *argv[]) {
     ok = ok && ping3();
     sleep(0.5);
     ok = ok && dns();
-    sleep(3);
+    sleep(4);
 
     if ((free1 = countfree()) + 16 + 16 + 3 < free0) {
-      printf("free: FAILED -- lost too many free pages %d (out of %d)\n", free1,
-             free0);
+      printf("lazyport: FAILED -- lost too many free pages %d (out of %d)\n",
+             free1, free0);
     } else {
       printf("free: OK\n");
     }
@@ -932,6 +997,63 @@ int main(int argc, char *argv[]) {
     }
   } else if (strcmp(argv[1], "dns") == 0) {
     dns();
+  } else if (strcmp(argv[1], "unbind") == 0) {
+    int ok = 1;
+    int free0 = countfree();
+    int free1;
+
+    sleep(0.5);
+    ok = ok && txone();
+    sleep(0.5);
+    ok = ok && rx2(FWDPORT1, FWDPORT2);
+    sleep(0.5);
+    ok = ok && txone();
+    sleep(0.5);
+    ok = ok && rx2(FWDPORT1, FWDPORT2);
+
+    sleep(1);
+    if ((free1 = countfree()) + 16 + 3 + 3 < free0) {
+      printf("free: FAILED -- lost too many free pages %d (out of %d)\n", free1,
+             free0);
+    } else {
+      printf("free: OK\n");
+    }
+    if (ok) {
+      printf("Tests OK\n");
+    }
+  } else if (strcmp(argv[1], "allports") == 0) {
+    int ok = 1;
+    int free0 = countfree();
+    int free1;
+    if (free0 < EXPECTED_FREE_PAGES) {
+      printf(
+          "FAILED lazy alloc ports: too few free pages %d (expected at least "
+          "%d)\n",
+          free0, EXPECTED_FREE_PAGES);
+    } else {
+      printf("lazy alloc ports: OK\n");
+    }
+
+    sleep(0.5);
+    ok = ok && txone();
+    sleep(0.5);
+    ok = ok && rx2(FWDPORT3, FWDPORT1);
+    sleep(0.5);
+    ok = ok && rx2(FWDPORT4, FWDPORT2);
+
+    sleep(0.5);
+    if ((free1 = countfree()) + 16 + 3 + 3 < free0) {
+      printf("free: FAILED -- lost too many free pages %d (out of %d)\n", free1,
+             free0);
+    } else {
+      printf("free: OK\n");
+    }
+
+    ok = ok && manyports(free1);
+
+    if (ok) {
+      printf("Tests OK\n");
+    }
   } else {
     usage();
   }

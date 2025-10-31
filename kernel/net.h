@@ -120,3 +120,11 @@ struct dns_data {
   uint32 ttl;
   uint16 len;
 } __attribute__((packed));
+
+#define SNIFFER_PKT_HEADER (sizeof(uint) + sizeof(int))
+#define SNIFFER_PKT_MAX_BUF (512 - SNIFFER_PKT_HEADER)
+struct sniffer_record {
+  uint timestamp;
+  int size;
+  char buf[SNIFFER_PKT_MAX_BUF];
+} __attribute__((packed));

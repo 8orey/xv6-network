@@ -15,9 +15,36 @@ import os
 # xv6 with destination port 2000.
 FWDPORT1 = (os.getuid() % 5000) + 25999
 FWDPORT2 = (os.getuid() % 5000) + 30999
+FWDPORT3 = (os.getuid() % 5000) + 35999
+FWDPORT4 = (os.getuid() % 5000) + 40999
 
 # xv6's nettest.c tx sends to SERVERPORT.
 SERVERPORT = (os.getuid() % 5000) + 25099
+
+def txone(sock):
+    print("tx: listening for a UDP packet")
+    buf0, raddr0 = sock.recvfrom(4096)
+    if buf0 == b'txone':
+        print("txone: OK")
+    else:
+        print("txone: unexpected payload %s" % (buf0))
+
+def rx2(limit = None, port1 = FWDPORT1, port2 = FWDPORT2):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        i = 0
+        while limit is None or i < limit:
+            txt = "one %d" % (i)
+            sys.stderr.write("%s\n" % txt)
+            buf = txt.encode('ascii', 'ignore')
+            sock.sendto(buf, ("127.0.0.1", port1))
+
+            txt = "two %d" % (i)
+            sys.stderr.write("%s\n" % txt)
+            buf = txt.encode('ascii', 'ignore')
+            sock.sendto(buf, ("127.0.0.1", port2))
+
+            time.sleep(0.25)
+            i += 1
 
 def usage():
     sys.stderr.write("Usage: nettest.py txone\n")
@@ -38,14 +65,9 @@ if sys.argv[1] == "txone":
     # listen for a single UDP packet sent by xv6's nettest txone.
     # nettest.py must be started before xv6's nettest txone.
     #
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("127.0.0.1", SERVERPORT))
-    print("tx: listening for a UDP packet")
-    buf0, raddr0 = sock.recvfrom(4096)
-    if buf0 == b"txone":
-        print("txone: OK")
-    else:
-        print("txone: unexpected payload %s" % (buf0))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind(('127.0.0.1', SERVERPORT))
+        txone()
 elif sys.argv[1] == "rxone":
     #
     # send a single UDP packet to xv6 to test e1000_recv().
@@ -56,22 +78,15 @@ elif sys.argv[1] == "rxone":
     #
     print("txone: sending one UDP packet")
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.sendto(b"xyz", ("127.0.0.1", FWDPORT1))
+    sock.sendto(b'xyz', ("127.0.0.1", FWDPORT1))
 elif sys.argv[1] == "rx":
     #
     # test the xv6 receive path by sending a slow
     # stream of UDP packets, which should appear
     # on port 2000.
     #
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    i = 0
-    while True:
-        txt = "packet %d" % (i)
-        sys.stderr.write("%s\n" % txt)
-        buf = txt.encode("ascii", "ignore")
-        sock.sendto(buf, ("127.0.0.1", FWDPORT1))
-        time.sleep(1)
-        i += 1
+    rx2()
+
 elif sys.argv[1] == "rx2":
     #
     # send to two different UDP ports, to see
@@ -82,12 +97,12 @@ elif sys.argv[1] == "rx2":
     while True:
         txt = "one %d" % (i)
         sys.stderr.write("%s\n" % txt)
-        buf = txt.encode("ascii", "ignore")
+        buf = txt.encode('ascii', 'ignore')
         sock.sendto(buf, ("127.0.0.1", FWDPORT1))
 
         txt = "two %d" % (i)
         sys.stderr.write("%s\n" % txt)
-        buf = txt.encode("ascii", "ignore")
+        buf = txt.encode('ascii', 'ignore')
         sock.sendto(buf, ("127.0.0.1", FWDPORT2))
 
         time.sleep(1)
@@ -100,15 +115,16 @@ elif sys.argv[1] == "rxburst":
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     i = 0
     while True:
+
         for ii in range(0, 32):
             txt = "packet %d" % (i)
             # sys.stderr.write("%s\n" % txt)
-            buf = txt.encode("ascii", "ignore")
+            buf = txt.encode('ascii', 'ignore')
             sock.sendto(buf, ("127.0.0.1", FWDPORT2))
 
         txt = "packet %d" % (i)
         sys.stderr.write("%s\n" % txt)
-        buf = txt.encode("ascii", "ignore")
+        buf = txt.encode('ascii', 'ignore')
         sock.sendto(buf, ("127.0.0.1", FWDPORT1))
 
         time.sleep(1)
@@ -119,11 +135,11 @@ elif sys.argv[1] == "tx":
     # nettest.py must be started before xv6's nettest tx.
     #
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("127.0.0.1", SERVERPORT))
+    sock.bind(('127.0.0.1', SERVERPORT))
     print("tx: listening for UDP packets")
     buf0, raddr0 = sock.recvfrom(4096)
     buf1, raddr1 = sock.recvfrom(4096)
-    if buf0 == b"t 0" and buf1 == b"t 1":
+    if buf0 == b't 0' and buf1 == b't 1':
         print("tx: OK")
     else:
         print("tx: unexpected packets %s and %s" % (buf0, buf1))
@@ -134,23 +150,19 @@ elif sys.argv[1] == "ping":
     # nettest.py must be started before xv6's nettest.
     #
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("127.0.0.1", SERVERPORT))
+    sock.bind(('127.0.0.1', SERVERPORT))
     print("ping: listening for UDP packets")
     while True:
         buf, raddr = sock.recvfrom(4096)
         sock.sendto(buf, raddr)
 elif sys.argv[1] == "grade":
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("127.0.0.1", SERVERPORT))
-
     # first, listen for a single UDP packet sent by xv6,
     # in order to test only e1000_transmit(), in a situation
     # where perhaps e1000_recv() has not yet been implemented.
-    buf, raddr = sock.recvfrom(4096)
-    if buf == b"txone":
-        print("txone: OK")
-    else:
-        print("txone: received incorrect payload %s" % (buf))
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(('127.0.0.1', SERVERPORT))
+    txone(sock)
+
     sys.stdout.flush()
     sys.stderr.flush()
 
@@ -158,25 +170,65 @@ elif sys.argv[1] == "grade":
 
     # second, send a single UDP packet, to test
     # e1000_recv() -- received by user/nettest.c's rxone().
-    print("rxone: sending one UDP packet")
-    # sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    for i in range(6):
-        txt = "one %d" % (i)
-        sys.stderr.write("%s\n" % txt)
-        buf = txt.encode("ascii", "ignore")
-        sock.sendto(buf, ("127.0.0.1", FWDPORT1))
+    sys.stdout.write("rx2: sending UDP packages\n")
+    rx2(limit=6)
 
-        txt = "two %d" % (i)
-        sys.stderr.write("%s\n" % txt)
-        buf = txt.encode("ascii", "ignore")
-        sock.sendto(buf, ("127.0.0.1", FWDPORT2))
-
-        time.sleep(0.25)
-    sys.stdout.write("ping reflector started on port " + str(SERVERPORT) + "\n")
-    # third, act as a ping reflector.
+    sys.stdout.write("start listen\n") # third, act as a ping reflector.
     while True:
         buf, raddr = sock.recvfrom(4096)
         sock.sendto(buf, raddr)
-        sys.stderr.write("ping reflect: `" + buf.decode("ascii", "ignore") + "`\n")
+        sys.stderr.write("ping reflect: `" + buf.decode('ascii', 'ignore') + "\n")
+elif sys.argv[1] == "unbind":
+    # first, listen for a single UDP packet sent by xv6,
+    # in order to test only e1000_transmit(), in a situation
+    # where perhaps e1000_recv() has not yet been implemented.
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(('127.0.0.1', SERVERPORT))
+    txone(sock)
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    time.sleep(1)
+
+    # second, send a single UDP packet, to test
+    # e1000_recv() -- received by user/nettest.c's rxone().
+    sys.stdout.write("rx2: sending UDP packages\n")
+    rx2(limit=6)
+
+    txone(sock)
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    time.sleep(1)
+
+    sys.stdout.write("rx2: sending UDP packages\n")
+    rx2(limit=6)
+
+    # sys.stdout.write("start listen\n") # third, act as a ping reflector.
+    # while True:
+    #     buf, raddr = sock.recvfrom(4096)
+    #     sock.sendto(buf, raddr)
+    #     sys.stderr.write("ping reflect: `" + buf.decode('ascii', 'ignore') + "\n")
+elif sys.argv[1] == "allports":
+    # first, listen for a single UDP packet sent by xv6,
+    # in order to test only e1000_transmit(), in a situation
+    # where perhaps e1000_recv() has not yet been implemented.
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(('127.0.0.1', SERVERPORT))
+    txone(sock)
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    time.sleep(1)
+
+    # second, send a single UDP packet, to test
+    # e1000_recv() -- received by user/nettest.c's rxone().
+    sys.stdout.write("rx2: sending UDP packages (stage 1)\n")
+    rx2(limit=6, port1=FWDPORT3, port2=FWDPORT1)
+    sys.stdout.write("rx2: sending UDP packages (stage 2)\n")
+    rx2(limit=6, port1=FWDPORT4, port2=FWDPORT2)
 else:
     usage()

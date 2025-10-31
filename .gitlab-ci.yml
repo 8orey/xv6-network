@@ -1,7 +1,7 @@
 stages:
   - basic
   - tests
-  # - bonus
+  - bonus
 
 basic:
   stage: basic
@@ -52,17 +52,35 @@ tests:
       - server.out
       - server.err
 
-# bonus-xargs:
-#   stage: basic #bonus
-#   image: ghcr.io/ct-itmo/os-xv6-gitlab
-#   timeout: 5m
-#   allow_failure: true
-#     #needs: ["basic", "tests"]
-#   script:
-#     - ./grade-lab-net
-#   only:
-#     - merge_requests
-#   artifacts:
-#     when: on_failure
-#     paths:
-#       - xv6.out
+bonus-unbind:
+  stage: bonus
+  image: ghcr.io/ct-itmo/os-xv6-gitlab
+  timeout: 5m
+  allow_failure: true
+  needs: ["basic", "tests"]
+  script:
+    - ./grade-bonus-unbind
+  only:
+    - merge_requests
+  artifacts:
+    when: on_failure
+    paths:
+      - xv6.out
+      - server.out
+      - server.err
+bonus-allports:
+  stage: bonus
+  image: ghcr.io/ct-itmo/os-xv6-gitlab
+  timeout: 5m
+  allow_failure: true
+  needs: ["basic", "tests"]
+  script:
+    - ./grade-bonus-allports
+  only:
+    - merge_requests
+  artifacts:
+    when: on_failure
+    paths:
+      - xv6.out
+      - server.out
+      - server.err

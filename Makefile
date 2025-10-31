@@ -191,15 +191,16 @@ CPUS := 1
 endif
 
 FWDPORT1 = $(shell expr `id -u` % 5000 + 25999)
-
 FWDPORT2 = $(shell expr `id -u` % 5000 + 30999)
+FWDPORT3 = $(shell expr `id -u` % 5000 + 35999)
+FWDPORT4 = $(shell expr `id -u` % 5000 + 40999)
 
 QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nographic
 QEMUOPTS += -global virtio-mmio.force-legacy=false
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
 
-QEMUOPTS += -netdev user,id=net0,hostfwd=udp::$(FWDPORT1)-:2000,hostfwd=udp::$(FWDPORT2)-:2001 -object filter-dump,id=net0,netdev=net0,file=packets.pcap
+QEMUOPTS += -netdev user,id=net0,hostfwd=udp::$(FWDPORT1)-:2000,hostfwd=udp::$(FWDPORT2)-:2001,hostfwd=udp::$(FWDPORT3)-:65535,hostfwd=udp::$(FWDPORT4)-:31231 -object filter-dump,id=net0,netdev=net0,file=packets.pcap
 
 QEMUOPTS += -device e1000,netdev=net0,bus=pcie.0,romfile=
 
@@ -217,6 +218,6 @@ print-gdbport:
 	@echo $(GDBPORT)
 
 server:
-	python3 ./nettest.py grade
+	python3 ./nettest.py $(MODE)
 
 .PHONY: clean
