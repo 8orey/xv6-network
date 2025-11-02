@@ -193,8 +193,11 @@ void virtio_disk_intr(void);
 void pci_init();
 
 // e1000.c
-void e1000_init(uint32*);
+void e1000_init(uint32 *);
 void e1000_intr(void);
-int e1000_transmit(char*, int);
+int e1000_transmit(char *, int);
+
+// net.c
+void netinit(void);
 
 #endif

@@ -27,6 +27,10 @@ int getpid(void);
 char *sbrk(int);
 int sleep(int);
 int uptime(void);
+int bind(uint16);
+int unbind(uint16);
+int send(uint16, uint32, uint16, char *, uint32);
+int recv(uint16, uint32 *, uint16 *, char *, uint32);
 
 // ulib.c
 int stat(const char *, struct stat *);
@@ -42,10 +46,6 @@ int memcmp(const void *, const void *, uint);
 void *memcpy(void *, const void *, uint);
 char *strcat(char *, const char *);
 char *strstr(const char *, const char *);
-int bind(uint16);
-int unbind(uint16);
-int send(uint16, uint32, uint16, char *, uint32);
-int recv(uint16, uint32*, uint16*, char *, uint32);
 
 // umalloc.c
 void *malloc(uint);

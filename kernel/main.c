@@ -23,7 +23,8 @@ void main() {
     fileinit();          // file table
     virtio_disk_init();  // emulated hard disk
     pci_init();
-    userinit();          // first user process
+    netinit();
+    userinit();  // first user process
     __sync_synchronize();
     started = 1;
   } else {

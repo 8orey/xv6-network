@@ -18,7 +18,10 @@ static char *rx_bufs[RX_RING_SIZE];
 // remember where the e1000's registers live.
 static volatile uint32 *regs;
 
-struct spinlock e1000_lock;
+struct spinlock e1000_rx_lock;
+struct spinlock e1000_tx_lock;
+
+void net_rx(char *buf, int len);
 
 // called by pci_init().
 // xregs is the memory address at which the
@@ -26,7 +29,8 @@ struct spinlock e1000_lock;
 void e1000_init(uint32 *xregs) {
   int i;
 
-  initlock(&e1000_lock, "e1000");
+  initlock(&e1000_tx_lock, "e1000_tx");
+  initlock(&e1000_rx_lock, "e1000_rx");
 
   regs = xregs;
 

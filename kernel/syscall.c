@@ -99,10 +99,9 @@ static uint64 (*syscalls[])(void) = {
     [SYS_open] = sys_open,     [SYS_write] = sys_write,
     [SYS_mknod] = sys_mknod,   [SYS_unlink] = sys_unlink,
     [SYS_link] = sys_link,     [SYS_mkdir] = sys_mkdir,
-    [SYS_close] = sys_close,
-    [SYS_bind] sys_bind,   [SYS_unbind] sys_unbind, [SYS_send] sys_send,
-    [SYS_recv] sys_recv
-};
+    [SYS_close] = sys_close,   [SYS_bind] sys_bind,
+    [SYS_unbind] sys_unbind,   [SYS_send] sys_send,
+    [SYS_recv] sys_recv};
 
 void syscall(void) {
   int num;

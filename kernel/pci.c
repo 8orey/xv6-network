@@ -19,7 +19,6 @@ void pci_init() {
   // qemu -machine virt puts PCIe config space here.
   // vm.c maps this range.
   uint32 *ecam = (uint32 *)0x30000000L;
-  printf("hello");
 
   // look at each possible PCI device on bus 0.
   for (int dev = 0; dev < 32; dev++) {

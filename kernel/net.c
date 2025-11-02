@@ -20,7 +20,10 @@ static uint8 host_mac[ETHADDR_LEN] = {0x52, 0x55, 0x0a, 0x00, 0x02, 0x02};
 
 static struct spinlock netlock;
 
-void netinit(void) { initlock(&netlock, "netlock"); }
+void netinit(void) {
+  // initialize network here
+  initlock(&netlock, "netlock");
+}
 
 //
 // bind(int port)
@@ -165,7 +168,7 @@ uint64 sys_send(void) {
 }
 
 void ip_rx(char *buf, int len) {
-  // don't delete this printf; make grade depends on it.
+  // don't delete this printf
   static int seen_ip = 0;
   if (seen_ip == 0) printf("ip_rx: received an IP packet\n");
   seen_ip = 1;
@@ -186,7 +189,6 @@ void arp_rx(char *inbuf) {
   static int seen_arp = 0;
 
   if (seen_arp) {
-    kfree(inbuf);
     return;
   }
   printf("arp_rx: received an ARP packet\n");
@@ -218,8 +220,6 @@ void arp_rx(char *inbuf) {
   arp->tip = inarp->sip;
 
   e1000_transmit(buf, sizeof(*eth) + sizeof(*arp));
-
-  kfree(inbuf);
 }
 
 void net_rx(char *buf, int len) {
@@ -231,7 +231,6 @@ void net_rx(char *buf, int len) {
   } else if (len >= sizeof(struct eth) + sizeof(struct ip) &&
              ntohs(eth->type) == ETHTYPE_IP) {
     ip_rx(buf, len);
-  } else {
-    kfree(buf);
   }
+  kfree(buf);
 }
