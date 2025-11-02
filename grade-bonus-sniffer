@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+
+import re
+import subprocess
+from gradelib import *
+
+r = Runner(save("xv6.out"))
+
+@test(0, "running nettests")
+def test_nettest():
+    server = subprocess.Popen(["make", "server", "MODE=sniffer"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    try:
+        last_packet = r"^(.|\n)*\S+\s+IP.*10.0.2.2.*>.*10.0.2.15.*2001 UDP\W+length 26\W+( [A-F0-9]+)+$"
+        r.run_qemu(shell_script(["nettest txone", "netsniffer"], terminate_match=last_packet), timeout=15)
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+
+        stdout, stderr = server.communicate()
+        with open("server.out", "w") as of:
+            of.write(stdout.decode("utf-8", errors="replace"))
+        with open("server.err", "w") as ef:
+            ef.write(stderr.decode("utf-8", errors="replace"))
+
+@test(1, "sniffer: arp", parent=test_nettest)
+def test_nettest_():
+    r.match(r"^\S+\s+ARP, length \d+.*$")
+
+@test(1, "sniffer: ip 2000 hello", parent=test_nettest)
+def test_nettest_():
+    r.match(r"^\S+\s+IP.*10.0.2.2.*>.*10.0.2.15.*2000 UDP\W+length 5+.*$")
+
+@test(1, "sniffer: ip 2000 word", parent=test_nettest)
+def test_nettest_():
+    r.match(r"^\S+\s+IP.*10.0.2.2.*>.*10.0.2.15.*2000 UDP\W+length 4+.*$")
+
+@test(1, "sniffer: ip 2001 other port", parent=test_nettest)
+def test_nettest_():
+    r.match(r"^\S+\s+IP.*10.0.2.2.*>.*10.0.2.15.*2001 UDP\W+length 10+.*$")
+
+@test(1, "sniffer: ip 2000 huge message", parent=test_nettest)
+def test_nettest_():
+    r.match(r"^\S+\s+IP.*10.0.2.2.*>.*10.0.2.15.*2000 UDP\W+length 39+.*$")
+
+# @test(1, "unbind: no memory leaks", parent=test_nettest)
+# def test_nettest_dns_test():
+#     r.match('^free: OK$')
+
+# @test(1, "unbind: passed", parent=test_nettest)
+# def test_nettest_dns_test():
+#     r.match('^Tests OK$')
+
+run_tests()

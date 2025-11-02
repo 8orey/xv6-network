@@ -84,3 +84,19 @@ bonus-allports:
       - xv6.out
       - server.out
       - server.err
+bonus-sniffer:
+  stage: bonus
+  image: ghcr.io/ct-itmo/os-xv6-gitlab
+  timeout: 5m
+  allow_failure: true
+  needs: ["basic", "tests"]
+  script:
+    - ./grade-bonus-sniffer
+  only:
+    - merge_requests
+  artifacts:
+    when: on_failure
+    paths:
+      - xv6.out
+      - server.out
+      - server.err

@@ -55,6 +55,9 @@ def usage():
     sys.stderr.write("       nettest.py tx\n")
     sys.stderr.write("       nettest.py ping\n")
     sys.stderr.write("       nettest.py grade\n")
+    sys.stderr.write("       nettest.py unbind\n")
+    sys.stderr.write("       nettest.py allports\n")
+    sys.stderr.write("       nettest.py sniffer\n")
     sys.exit(1)
 
 if len(sys.argv) != 2:
@@ -67,7 +70,7 @@ if sys.argv[1] == "txone":
     #
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind(('127.0.0.1', SERVERPORT))
-        txone()
+        txone(sock)
 elif sys.argv[1] == "rxone":
     #
     # send a single UDP packet to xv6 to test e1000_recv().
@@ -78,35 +81,29 @@ elif sys.argv[1] == "rxone":
     #
     print("txone: sending one UDP packet")
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.sendto(b'xyz', ("127.0.0.1", FWDPORT1))
+    sock.sendto(b'packet 0', ("127.0.0.1", FWDPORT1))
 elif sys.argv[1] == "rx":
     #
     # test the xv6 receive path by sending a slow
     # stream of UDP packets, which should appear
     # on port 2000.
     #
-    rx2()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    i = 0
+    while True:
+        txt = "packet %d" % (i)
+        sys.stderr.write("%s\n" % txt)
+        buf = txt.encode('ascii', 'ignore')
+        sock.sendto(buf, ("127.0.0.1", FWDPORT1))
+        time.sleep(1)
+        i += 1
 
 elif sys.argv[1] == "rx2":
     #
     # send to two different UDP ports, to see
     # if xv6 keeps them separate.
     #
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    i = 0
-    while True:
-        txt = "one %d" % (i)
-        sys.stderr.write("%s\n" % txt)
-        buf = txt.encode('ascii', 'ignore')
-        sock.sendto(buf, ("127.0.0.1", FWDPORT1))
-
-        txt = "two %d" % (i)
-        sys.stderr.write("%s\n" % txt)
-        buf = txt.encode('ascii', 'ignore')
-        sock.sendto(buf, ("127.0.0.1", FWDPORT2))
-
-        time.sleep(1)
-        i += 1
+    rx2()
 elif sys.argv[1] == "rxburst":
     #
     # send a big burst of packets to 2001, then
@@ -193,7 +190,7 @@ elif sys.argv[1] == "unbind":
 
     # second, send a single UDP packet, to test
     # e1000_recv() -- received by user/nettest.c's rxone().
-    sys.stdout.write("rx2: sending UDP packages\n")
+    sys.stdout.write("rx2: sending UDP packet\n")
     rx2(limit=6)
 
     txone(sock)
@@ -203,7 +200,7 @@ elif sys.argv[1] == "unbind":
 
     time.sleep(1)
 
-    sys.stdout.write("rx2: sending UDP packages\n")
+    sys.stdout.write("rx2: sending UDP packet\n")
     rx2(limit=6)
 
     # sys.stdout.write("start listen\n") # third, act as a ping reflector.
@@ -226,9 +223,38 @@ elif sys.argv[1] == "allports":
 
     # second, send a single UDP packet, to test
     # e1000_recv() -- received by user/nettest.c's rxone().
-    sys.stdout.write("rx2: sending UDP packages (stage 1)\n")
+    sys.stdout.write("rx2: sending UDP packet (stage 1)\n")
     rx2(limit=6, port1=FWDPORT3, port2=FWDPORT1)
-    sys.stdout.write("rx2: sending UDP packages (stage 2)\n")
+    sys.stdout.write("rx2: sending UDP packet (stage 2)\n")
     rx2(limit=6, port1=FWDPORT4, port2=FWDPORT2)
+elif sys.argv[1] == "sniffer":
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(('127.0.0.1', SERVERPORT))
+    txone(sock)
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    time.sleep(1)
+
+    sys.stdout.write("rx: sending 4 different UDP packet\n")
+    for (port, txt) in [(FWDPORT1, "hello"), (FWDPORT1, "word"),
+                         (FWDPORT2, "other port"), (FWDPORT1, "Do you see the contents of this packet?")]:
+        sys.stderr.write("%s\n" % txt)
+        buf = txt.encode('ascii', 'ignore')
+        sock.sendto(buf, ("127.0.0.1", port))
+
+    time.sleep(1)
+
+    sys.stdout.write("rx2: sending UDP 2*2 packet\n")
+    rx2(limit=2)
+
+    time.sleep(1)
+
+    sys.stdout.write("sending final UDP packet\n")
+    txt = "i's more then a university"
+    sys.stderr.write("%s\n" % txt)
+    buf = txt.encode('ascii', 'ignore')
+    sock.sendto(buf, ("127.0.0.1", FWDPORT2))
 else:
     usage()
