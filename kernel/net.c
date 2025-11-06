@@ -1,7 +1,5 @@
 #include "net.h"
 
-#include <fcntl.h>
-
 #include "defs.h"
 #include "file.h"
 #include "fs.h"
