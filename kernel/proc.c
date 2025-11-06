@@ -323,6 +323,8 @@ void exit(int status) {
     }
   }
 
+  net_cleanup_process(p->pid);
+
   begin_op();
   iput(p->cwd);
   end_op();

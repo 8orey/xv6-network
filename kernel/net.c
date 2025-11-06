@@ -22,7 +22,7 @@ static uint8 host_mac[ETHADDR_LEN] = {0x52, 0x55, 0x0a, 0x00, 0x02, 0x02};
 
 static struct spinlock netlock;
 
-#define PORT_COUNT 2049
+#define PORT_COUNT 65536
 #define PORT_QUEUE_SIZE 16
 
 struct udp_simplified {
@@ -49,23 +49,103 @@ static struct udp_simplified *udp_ctor(struct eth *eth) {
 }
 
 struct port {
-  struct spinlock lock;
   int listener_pid;
 
   int lh, lt;
   struct udp_simplified *queue[PORT_QUEUE_SIZE];
 };
 
-struct port ports_table[PORT_COUNT];
+struct port_elem {
+  struct spinlock lock;
+  struct port *port;
+};
+
+struct port_freelist {
+  struct port_freelist *next;
+};
+
+static struct port_freelist *port_freelist_head = 0;
+static struct spinlock portalloc_lock;
+
+static struct port *port_alloc(void) {
+  acquire(&portalloc_lock);
+
+  if (port_freelist_head == 0) {
+    char *page = kalloc();
+    if (page == 0) {
+      release(&portalloc_lock);
+      return 0;
+    }
+
+    int ports_per_page = PGSIZE / sizeof(struct port);
+    for (int i = 0; i < ports_per_page; i++) {
+      struct port_freelist *node =
+          (struct port_freelist *)(page + i * sizeof(struct port));
+      node->next = port_freelist_head;
+      port_freelist_head = node;
+    }
+  }
+
+  struct port *p = (struct port *)port_freelist_head;
+  port_freelist_head = port_freelist_head->next;
+
+  release(&portalloc_lock);
+
+  memset(p, 0, sizeof(struct port));
+  return p;
+}
+
+static void port_free(struct port *p) {
+  acquire(&portalloc_lock);
+
+  struct port_freelist *node = (struct port_freelist *)p;
+  node->next = port_freelist_head;
+  port_freelist_head = node;
+
+  release(&portalloc_lock);
+}
+
+static struct port *port_ctor(int listener_pid, int port) {
+  struct port *this = port_alloc();
+  if (this != 0) {
+    this->listener_pid = listener_pid;
+    this->lh = this->lt = 0;
+  }
+  return this;
+}
+
+static void port_dtor(struct port *this) {
+  if (this) {
+    for (uint i = this->lh; i != this->lt; i = (i + 1) % PORT_QUEUE_SIZE) {
+      kfree(this->queue[i]);
+    }
+    port_free(this);
+  }
+}
+
+struct port_elem ports_table[PORT_COUNT];
 
 void netinit(void) {
   // initialize network here
   initlock(&netlock, "netlock");
+  initlock(&portalloc_lock, "portalloc");
 
-  for (int i = 0; i < PORT_COUNT; ++i) {
-    memset(ports_table + i, 0, sizeof(struct port));
-    ports_table[i].listener_pid = -1;
-    initlock(&ports_table[i].lock, "net::port_table_elem::lock");
+  for (struct port_elem *e = ports_table; e != ports_table + PORT_COUNT; ++e) {
+    initlock(&e->lock, "port table");
+    e->port = 0;
+  }
+}
+
+void net_cleanup_process(int pid) {
+  for (int port = 0; port < PORT_COUNT; port++) {
+    struct port_elem *pcport = ports_table + port;
+    acquire(&pcport->lock);
+    if (pcport->port != 0 && pcport->port->listener_pid == pid) {
+      struct port *cport = pcport->port;
+      port_dtor(cport);
+      pcport->port = 0;
+    }
+    release(&pcport->lock);
   }
 }
 
@@ -76,20 +156,18 @@ void netinit(void) {
 //
 uint64 sys_bind(void) {
   int port;
-  int result;
 
   argint(0, &port);
 
-  struct port *cport = ports_table + port;
-  acquire(&ports_table[port].lock);
-  if (cport->listener_pid != -1) {
-    result = -1;
-  } else {
-    result = 0;
-    cport->listener_pid = myproc()->pid;
+  struct port_elem *pcport = ports_table + port;
+  acquire(&pcport->lock);
+  if (pcport->port != 0) {
+    release(&pcport->lock);
+    return -1;
   }
-  release(&ports_table[port].lock);
-  return result;
+  pcport->port = port_ctor(myproc()->pid, port);
+  release(&pcport->lock);
+  return pcport->port == 0 ? -1 : 0;
 }
 
 //
@@ -102,21 +180,23 @@ uint64 sys_unbind(void) {
 
   argint(0, &port);
 
-  struct port *cport = ports_table + port;
-  acquire(&cport->lock);
-  if (cport->listener_pid == myproc()->pid) {
-    for (uint i = cport->lh; i < cport->lt; ++i) {
-      kfree(cport->queue[i]);
-    }
-    cport->lh = cport->lt = 0;
-    cport->listener_pid = -1;
-  } else {
-    release(&cport->lock);
+  struct port_elem *pcport = ports_table + port;
+  acquire(&pcport->lock);
+  if (pcport->port == 0) {
+    release(&pcport->lock);
     return -1;
   }
+  struct port *cport = pcport->port;
 
-  release(&cport->lock);
-  return 0;
+  if (cport->listener_pid == myproc()->pid) {
+    port_dtor(cport);
+    pcport->port = 0;
+    release(&pcport->lock);
+    return 0;
+  } else {
+    release(&pcport->lock);
+    return -1;
+  }
 }
 
 //
@@ -151,18 +231,22 @@ uint64 sys_recv(void) {
     return -1;
   }
 
-  struct port *cport = ports_table + dport;
-  acquire(&cport->lock);
-
+  struct port_elem *pcport = ports_table + dport;
+  acquire(&pcport->lock);
+  struct port *cport = pcport->port;
+  if (cport == 0) {
+    release(&pcport->lock);
+    return -1;
+  }
   struct proc *p = myproc();
 
   if (cport->listener_pid != p->pid) {
-    release(&cport->lock);
+    release(&pcport->lock);
     return -1;
   }
 
   while (cport->lh == cport->lt) {
-    sleep(cport, &cport->lock);
+    sleep(pcport, &pcport->lock);
   }
 
   struct udp_simplified *u = cport->queue[cport->lh];
@@ -185,7 +269,7 @@ uint64 sys_recv(void) {
     }
   }
 
-  release(&cport->lock);
+  release(&pcport->lock);
   return (ok ? to_write : -1);
 }
 
@@ -297,13 +381,12 @@ void ip_rx(char *buf, int len) {
   if (ip->ip_p == IPPROTO_UDP) {
     struct udp *u = (struct udp *)(ip + 1);
     uint16 port = ntohs(u->dport);
-    struct port *cport = ports_table + port;
-
-    acquire(&cport->lock);
-
-    if (cport->listener_pid == -1) {
+    struct port_elem *pcport = ports_table + port;
+    acquire(&pcport->lock);
+    if (pcport->port == 0) {
       goto udp_end;
     }
+    struct port *cport = pcport->port;
 
     int nlt = (cport->lt + 1) % PORT_QUEUE_SIZE;
     if (nlt == cport->lh) {
@@ -317,9 +400,11 @@ void ip_rx(char *buf, int len) {
 
     cport->queue[cport->lt] = us;
     cport->lt = nlt;
-    wakeup(cport);
+    wakeup(pcport);
+    release(&pcport->lock);
+    return;
   udp_end:
-    release(&cport->lock);
+    release(&pcport->lock);
     return;
   } else {
     // what i should do in this case?

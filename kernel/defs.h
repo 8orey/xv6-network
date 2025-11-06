@@ -199,5 +199,6 @@ int e1000_transmit(char *, int);
 
 // net.c
 void netinit(void);
+void net_cleanup_process(int);
 
 #endif
