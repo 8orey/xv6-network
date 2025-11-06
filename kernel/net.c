@@ -1,5 +1,7 @@
 #include "net.h"
 
+#include <fcntl.h>
+
 #include "defs.h"
 #include "file.h"
 #include "fs.h"
@@ -20,9 +22,51 @@ static uint8 host_mac[ETHADDR_LEN] = {0x52, 0x55, 0x0a, 0x00, 0x02, 0x02};
 
 static struct spinlock netlock;
 
+#define PORT_COUNT 2049
+#define PORT_QUEUE_SIZE 16
+
+struct udp_simplified {
+  int offset;
+  int len;
+  int source;
+  short source_port;
+};
+
+static struct udp_simplified *udp_ctor(struct eth *eth) {
+  struct udp_simplified *this = kalloc();
+  if (this != 0) {
+    struct ip *ip = (struct ip *)(eth + 1);
+    struct udp *u = (struct udp *)(ip + 1);
+    char *old_data = (char *)(u + 1);
+    this->offset = 0;
+    this->len = ntohs(u->ulen) - sizeof(struct udp);
+    this->source_port = ntohs(u->sport);
+    this->source = ntohl(ip->ip_src);
+    char *dt = (char *)(this + 1);
+    memmove(dt, old_data, this->len);
+  }
+  return this;
+}
+
+struct port {
+  struct spinlock lock;
+  int listener_pid;
+
+  int lh, lt;
+  struct udp_simplified *queue[PORT_QUEUE_SIZE];
+};
+
+struct port ports_table[PORT_COUNT];
+
 void netinit(void) {
   // initialize network here
   initlock(&netlock, "netlock");
+
+  for (int i = 0; i < PORT_COUNT; ++i) {
+    memset(ports_table + i, 0, sizeof(struct port));
+    ports_table[i].listener_pid = -1;
+    initlock(&ports_table[i].lock, "net::port_table_elem::lock");
+  }
 }
 
 //
@@ -31,11 +75,21 @@ void netinit(void) {
 // i.e. allocate any queues &c needed.
 //
 uint64 sys_bind(void) {
-  //
-  // Your code here.
-  //
+  int port;
+  int result;
 
-  return -1;
+  argint(0, &port);
+
+  struct port *cport = ports_table + port;
+  acquire(&ports_table[port].lock);
+  if (cport->listener_pid != -1) {
+    result = -1;
+  } else {
+    result = 0;
+    cport->listener_pid = myproc()->pid;
+  }
+  release(&ports_table[port].lock);
+  return result;
 }
 
 //
@@ -44,10 +98,24 @@ uint64 sys_bind(void) {
 // from now on UDP packets addressed to port should be dropped.
 //
 uint64 sys_unbind(void) {
-  //
-  // Optional: Your code here.
-  //
+  int port;
 
+  argint(0, &port);
+
+  struct port *cport = ports_table + port;
+  acquire(&cport->lock);
+  if (cport->listener_pid == myproc()->pid) {
+    for (uint i = cport->lh; i < cport->lt; ++i) {
+      kfree(cport->queue[i]);
+    }
+    cport->lh = cport->lt = 0;
+    cport->listener_pid = -1;
+  } else {
+    release(&cport->lock);
+    return -1;
+  }
+
+  release(&cport->lock);
   return 0;
 }
 
@@ -67,10 +135,58 @@ uint64 sys_unbind(void) {
 // bind(dport) must previously have been called.
 //
 uint64 sys_recv(void) {
-  //
-  // Your code here.
-  //
-  return -1;
+  int dport;
+  uint64 src;
+  uint64 sport;
+  uint64 buffer;
+  int maxlen;
+
+  argint(0, &dport);
+  argaddr(1, &src);
+  argaddr(2, &sport);
+  argaddr(3, &buffer);
+  argint(4, &maxlen);
+
+  if (dport < 0 || dport >= PORT_COUNT || maxlen < 0) {
+    return -1;
+  }
+
+  struct port *cport = ports_table + dport;
+  acquire(&cport->lock);
+
+  struct proc *p = myproc();
+
+  if (cport->listener_pid != p->pid) {
+    release(&cport->lock);
+    return -1;
+  }
+
+  while (cport->lh == cport->lt) {
+    sleep(cport, &cport->lock);
+  }
+
+  struct udp_simplified *u = cport->queue[cport->lh];
+  char *dt = (char *)(u + 1) + u->offset;
+  int ok = 1;
+  ok = ok && (copyout(p->pagetable, sport, (void *)&u->source_port,
+                      sizeof(u->source_port)) == 0);
+  ok = ok &&
+       (copyout(p->pagetable, src, (void *)&u->source, sizeof(u->source)) == 0);
+  int remaining = u->len - u->offset;
+  int to_write = (maxlen > remaining ? remaining : maxlen);
+  ok = ok && (copyout(p->pagetable, buffer, (void *)dt, to_write) == 0);
+
+  if (ok) {
+    if (to_write == remaining) {
+      kfree(u);
+      cport->lh = (cport->lh + 1) % PORT_QUEUE_SIZE;
+    } else {
+      u->offset += to_write;
+    }
+  }
+
+  release(&cport->lock);
+  return (ok ? to_write : -1);
 }
 
 // This code is lifted from FreeBSD's ping.c, and is copyright by the Regents
@@ -162,7 +278,10 @@ uint64 sys_send(void) {
     return -1;
   }
 
-  e1000_transmit(buf, total);
+  if (e1000_transmit(buf, total) < 0) {
+    kfree(buf);
+    return -1;
+  }
 
   return 0;
 }
@@ -173,9 +292,38 @@ void ip_rx(char *buf, int len) {
   if (seen_ip == 0) printf("ip_rx: received an IP packet\n");
   seen_ip = 1;
 
-  //
-  // Your code here.
-  //
+  struct eth *eth = (struct eth *)(buf);
+  struct ip *ip = (struct ip *)(eth + 1);
+  if (ip->ip_p == IPPROTO_UDP) {
+    struct udp *u = (struct udp *)(ip + 1);
+    uint16 port = ntohs(u->dport);
+    struct port *cport = ports_table + port;
+
+    acquire(&cport->lock);
+
+    if (cport->listener_pid == -1) {
+      goto udp_end;
+    }
+
+    int nlt = (cport->lt + 1) % PORT_QUEUE_SIZE;
+    if (nlt == cport->lh) {
+      goto udp_end;
+    }
+
+    struct udp_simplified *us = udp_ctor(eth);
+    if (us == 0) {
+      goto udp_end;
+    }
+
+    cport->queue[cport->lt] = us;
+    cport->lt = nlt;
+    wakeup(cport);
+  udp_end:
+    release(&cport->lock);
+    return;
+  } else {
+    // what i should do in this case?
+  }
 }
 
 //

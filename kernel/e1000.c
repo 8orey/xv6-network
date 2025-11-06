@@ -175,6 +175,5 @@ void e1000_intr(void) {
   // further interrupts.
   ICR = 0xffffffff;
 
-  printf("e1000_interrupt\n");
   e1000_recv();
 }
